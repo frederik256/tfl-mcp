@@ -53,6 +53,12 @@ jobs:
         run: |
           cargo build --release --locked
           cp "target/release/${{ matrix.file }}" "${{ matrix.asset }}"
+      - name: Smoke-test packaged Windows executable
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        env:
+          TFL_MCP_TEST_BINARY: ${{ github.workspace }}/${{ matrix.asset }}
+        run: cargo test --locked --release --test stdio
       - name: Smoke-test Linux release on Ubuntu 22.04
         if: matrix.target
         shell: bash
