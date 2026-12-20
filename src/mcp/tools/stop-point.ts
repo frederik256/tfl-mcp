@@ -19,6 +19,8 @@ type StopPoint = {
   lines?: Array<{ id?: string; name?: string }>;
 };
 
+type MatchedStop = Pick<StopPoint, "id" | "name" | "modes"> & { icsId?: string };
+
 const stopId = (s: StopPoint): string => s.icsCode ?? s.naptanId ?? s.id ?? "?";
 
 const formatStop = (s: StopPoint): string => {
@@ -34,7 +36,7 @@ export const registerStopPointTools = (
   // --- Lookup ---
   server.tool(
     "stoppoint_search",
-    "Search for TfL stop points (stations, bus stops) by name or 5-digit bus stop SMS code.\n\nThe returned 'ID' field is the ICS code — use this as the from/to value in journey_plan for unambiguous results.",
+    "Search for TfL stop points (stations, bus stops) by name or 5-digit bus stop SMS code. Use the stop ID for stoppoint_arrivals and the ICS code for journey_plan.",
     {
       query: z
         .string()
@@ -72,7 +74,7 @@ export const registerStopPointTools = (
         Effect.gen(function* () {
           const client = yield* TflClient;
           const data = yield* client.request<{
-            matches?: StopPoint[];
+            matches?: MatchedStop[];
             total?: number;
           }>("/StopPoint/Search", {
             query,
@@ -85,8 +87,12 @@ export const registerStopPointTools = (
           });
           const matches = data.matches ?? [];
           if (!matches.length) return `No stop points found matching "${query}".`;
-          const header = `Stop points matching "${query}" (${matches.length} of ${data.total ?? "?"}):\n(Use the 'ID' value in journey_plan for unambiguous routing)\n`;
-          return `${header}\n${matches.map(formatStop).join("\n")}`;
+          const header = `Stop points matching "${query}" (${matches.length} of ${data.total ?? "?"}):`;
+          const results = matches.map(
+            (stop) =>
+              `${stop.name ?? stop.id ?? "Unknown"} — stop ID: ${stop.id ?? "unavailable"} — ICS code: ${stop.icsId ?? "unavailable"} — modes: ${stop.modes?.join(", ") ?? "unknown"}`,
+          );
+          return `${header}\n\n${results.join("\n")}`;
         }),
       );
       if (result._tag === "Failure") return formatError(result.cause);
@@ -171,12 +177,12 @@ export const registerStopPointTools = (
             const data = yield* client.request<StopPoint[]>(path);
             return `Stop points of type "${types}" (${data.length}):\n\n${data.map(formatStop).join("\n")}`;
           }
-          const raw = yield* client.request<StopPoint | StopPoint[]>(
+          const data = yield* client.request<{ stopPoints?: StopPoint[] }>(
             `/StopPoint/Mode/${encodeURIComponent(modes ?? "")}`,
             { page },
           );
-          const data = Array.isArray(raw) ? raw : [raw];
-          return `Stop points for mode(s) "${modes}" (page ${page ?? 1}, ${data.length} results):\n\n${data.map(formatStop).join("\n")}`;
+          const stops = data.stopPoints ?? [];
+          return `Stop points for mode(s) "${modes}" (page ${page ?? 1}, ${stops.length} results):\n\n${stops.map(formatStop).join("\n")}`;
         }),
       );
       if (result._tag === "Failure") return formatError(result.cause);
@@ -265,8 +271,8 @@ export const registerStopPointTools = (
         Effect.gen(function* () {
           const client = yield* TflClient;
           const data = yield* client.request<{ stopPoints?: StopPoint[] }>("/StopPoint", {
-            "location.lat": lat,
-            "location.lon": lon,
+            lat,
+            lon,
             stopTypes,
             radius,
             modes,
