@@ -30,6 +30,12 @@ it("keeps stdio protocol output clean and handles TfL's live stop response shape
               total: 1,
             });
           }
+          if (pathname === "/StopPoint/Mode/tube" && searchParams.get("page") === "1") {
+            return Response.json({
+              stopPoints: [{ commonName: "Acton Town Underground Station" }],
+              page: 1,
+            });
+          }
           if (pathname === "/StopPoint/Mode/tube" && searchParams.get("page") === "2") {
             return Response.json({
               stopPoints: [{ commonName: "Waterloo Underground Station" }],
@@ -76,6 +82,20 @@ it("keeps stdio protocol output clean and handles TfL's live stop response shape
         type: "text",
         text: expect.stringContaining(
           "Waterloo — hub ID: HUBWAT — ICS code: 1000254 — modes: tube — for arrivals, search for a specific station or stop",
+        ),
+      },
+    ]);
+
+    const firstPage = await client.callTool({
+      name: "stoppoint_lookup",
+      arguments: { modes: "tube" },
+    });
+    expect(firstPage.isError).not.toBe(true);
+    expect(firstPage.content).toEqual([
+      {
+        type: "text",
+        text: expect.stringContaining(
+          'Stop points for mode(s) "tube" (page 1, 1 results):\n\nActon Town Underground Station',
         ),
       },
     ]);

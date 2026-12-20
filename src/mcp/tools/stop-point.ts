@@ -181,12 +181,13 @@ export const registerStopPointTools = (
             const data = yield* client.request<StopPoint[]>(path);
             return `Stop points of type "${types}" (${data.length}):\n\n${data.map(formatStop).join("\n")}`;
           }
+          const modePage = page ?? 1;
           const data = yield* client.request<{ stopPoints?: StopPoint[] }>(
             `/StopPoint/Mode/${encodeURIComponent(modes ?? "")}`,
-            { page },
+            { page: modePage },
           );
           const stops = data.stopPoints ?? [];
-          return `Stop points for mode(s) "${modes}" (page ${page ?? 1}, ${stops.length} results):\n\n${stops.map(formatStop).join("\n")}`;
+          return `Stop points for mode(s) "${modes}" (page ${modePage}, ${stops.length} results):\n\n${stops.map(formatStop).join("\n")}`;
         }),
       );
       if (result._tag === "Failure") return formatError(result.cause);
