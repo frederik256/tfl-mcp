@@ -8,23 +8,27 @@ MCP server for the [Transport for London Unified API](https://api.tfl.gov.uk/) â
 bunx @daanrongen/tfl-mcp
 ```
 
-## Tools (80 total)
+To run a checkout instead of the published package, install [Bun](https://bun.sh/), clone this repository, and run `bun install --frozen-lockfile && bun run build`. In the client setup below, use the absolute path to `bun` as the command and the absolute path to the checkout's `dist/main.js` as the sole argument.
+
+## Tools (42 registered)
 
 | Domain            | Tools                                                      | Coverage                                                               |
 | ----------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------- |
 | **AccidentStats** | `accident_stats`                                           | Road accidents by year                                                 |
 | **AirQuality**    | `air_quality`                                              | Live pollution forecasts (NO2, O3, PM10, PM2.5, SO2)                   |
-| **BikePoint**     | `bike_points_all`, `bike_point_search`, `bike_point_by_id` | Santander Cycles availability                                          |
+| **BikePoint**     | `bike_point_search`, `bike_point_by_id`                    | Santander Cycles docking stations                                      |
 | **Cabwise**       | `cabwise_search`                                           | Licensed taxis & minicabs near a location                              |
-| **Journey**       | `journey_plan`, `journey_modes`                            | Full journey planner (all modes)                                       |
-| **Line**          | 14 tools                                                   | Status, routes, disruptions, arrivals, timetables, stop sequences      |
-| **Mode**          | `mode_active_service_types`, `mode_arrivals`               | Cross-mode service info                                                |
-| **Occupancy**     | 5 tools                                                    | Car parks, bike docks, EV charge connectors                            |
-| **Place**         | 7 tools                                                    | Search, geo lookup, postcode streets, place types                      |
-| **Road**          | 8 tools                                                    | TLRN status, disruptions, closures, roadworks                          |
-| **Search**        | 5 tools                                                    | Full-text TfL site/data search                                         |
-| **StopPoint**     | 17 tools                                                   | Search, arrivals, disruptions, crowding, routes, taxi ranks, car parks |
+| **Journey**       | `journey_plan`                                            | Full journey planner (all modes)                                       |
+| **Line**          | 9 tools, including `line_status`                           | Status, routes, disruptions, arrivals, timetables, stop sequences      |
+| **Mode**          | `mode_arrivals`                                           | Cross-mode arrival predictions                                         |
+| **Occupancy**     | 3 tools                                                    | Car parks, bike docks, EV charge connectors                            |
+| **Place**         | 4 tools                                                    | Search, lookup by ID, coordinates, or place type                        |
+| **Road**          | `road_lookup`, `road_disruptions`                          | TLRN status, disruptions, closures, roadworks                          |
+| **Search**        | `search`                                                  | Full-text TfL site/data search                                         |
+| **StopPoint**     | 13 tools, including `stoppoint_search` and `stoppoint_arrivals` | Search, arrivals, disruptions, crowding, routes, taxi ranks, car parks |
 | **Vehicle**       | 3 tools                                                    | ULEZ compliance, emissions surcharge, vehicle arrival tracking         |
+
+TfL currently reports that the endpoints for `accident_stats`, `occupancy_charge_connectors`, and `place_search` are retired. The two vehicle compliance endpoints returned 404 and the car park occupancy endpoint returned 500 in live checks. These tools remain registered but cannot return data while their upstream endpoints are unavailable.
 
 ## Configuration
 
@@ -56,7 +60,7 @@ Edit `~/Library/Application Support/Claude/claude_desktop_config.json`:
 ### Claude Code CLI
 
 ```bash
-claude mcp add tfl bunx -- @daanrongen/tfl-mcp -e TFL_API_KEY=your-key-here
+claude mcp add --transport stdio --env TFL_API_KEY=your-key-here tfl -- bunx @daanrongen/tfl-mcp
 ```
 
 ## Development
@@ -82,6 +86,8 @@ This opens the Inspector UI in your browser where you can call any tool interact
 ## Journey planner â€” location IDs
 
 The most common failure mode is passing a free-text name to `journey_plan`, which causes TfL to return a 300 disambiguation response. The tool handles this gracefully and returns suggested `parameterValue` IDs to retry with.
+
+Use the `ICS code` from `stoppoint_search` for journey planning and the `stop ID` for `stoppoint_arrivals`. If a search returns an interchange hub, search for the specific station (for example, `Waterloo Underground Station`) to get its arrivals ID.
 
 **Preferred ID formats (most to least reliable):**
 
