@@ -31,7 +31,7 @@ pub fn route(name: &str, a: &Args) -> Request {
     }
 
     match name {
-        "accident_stats" => get!(["AccidentStats", a["year"]]),
+        "accident_stats" => get!(["AccidentStats", show(&a["year"])]),
         "air_quality" => get!(["AirQuality"]),
         "bike_point_search" if has("query") => get!(["BikePoint", "Search"]; "query"),
         "bike_point_search" => get!(["BikePoint"]),
@@ -45,7 +45,9 @@ pub fn route(name: &str, a: &Args) -> Request {
         "line_search" => get!(["Line", "Search", s("query")]; "modes", "serviceTypes"),
         "line_lookup" if has("modes") => get!(["Line", "Mode", modes]),
         "line_lookup" => get!(["Line", ids]),
-        "line_status" if a.contains_key("severity") => get!(["Line", "Status", a["severity"]]),
+        "line_status" if a.contains_key("severity") => {
+            get!(["Line", "Status", show(&a["severity"])])
+        }
         "line_status" if dated(a) => {
             get!(["Line", ids, "Status", iso(s("startDate")), "to", iso(s("endDate"))]; "detail")
         }
@@ -96,7 +98,7 @@ pub fn route(name: &str, a: &Args) -> Request {
         }
         "stoppoint_by_ids" => get!(["StopPoint", ids]; "includeCrowdingData"),
         "stoppoint_lookup" if has("types") && a.contains_key("page") => {
-            get!(["StopPoint", "Type", s("types"), "page", a["page"]])
+            get!(["StopPoint", "Type", s("types"), "page", show(&a["page"])])
         }
         "stoppoint_lookup" if has("types") => get!(["StopPoint", "Type", s("types")]),
         "stoppoint_lookup" => {
