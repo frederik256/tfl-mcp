@@ -1,4 +1,4 @@
-use std::process::Stdio;
+use std::{env, ffi::OsString, process::Stdio};
 
 use rmcp::{
     ServiceExt,
@@ -9,7 +9,9 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 
 #[tokio::test]
 async fn stdio_client_can_initialize_list_and_call_without_an_api_key() {
-    let process = CommandWrap::with_new(env!("CARGO_BIN_EXE_tfl-mcp"), |command| {
+    let binary = env::var_os("TFL_MCP_TEST_BINARY")
+        .unwrap_or_else(|| OsString::from(env!("CARGO_BIN_EXE_tfl-mcp")));
+    let process = CommandWrap::with_new(binary, |command| {
         command.env_remove("TFL_API_KEY").env_remove("TFL_APP_KEY");
     });
     let (transport, stderr) = TokioChildProcess::builder(process)
