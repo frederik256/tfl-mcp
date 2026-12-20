@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            file: tfl-mcp
+            target: x86_64-unknown-linux-musl
             asset: tfl-mcp-linux-x86_64
           - os: macos-latest
             file: tfl-mcp
@@ -25,10 +25,84 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
       - run: cargo test --locked
-      - run: cargo build --release --locked
-      - shell: bash
-        run: cp "target/release/${{ matrix.file }}" "${{ matrix.asset }}"
+      - name: Build static Linux release
+        if: matrix.target
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          ASSET: ${{ matrix.asset }}
+          CC_x86_64_unknown_linux_musl: musl-gcc
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+          cargo build --release --locked --target "$TARGET"
+          cp "target/$TARGET/release/tfl-mcp" "$ASSET"
+          file "$ASSET"
+          program_headers=$(readelf -lW "$ASSET")
+          dynamic_section=$(readelf -dW "$ASSET")
+          if [[ "$program_headers" == *" INTERP "* || "$dynamic_section" == *"(NEEDED)"* ]]; then
+            echo "Linux release must not require a dynamic loader or shared libraries" >&2
+            exit 1
+          fi
+      - name: Build native macOS or Windows release
+        if: '!matrix.target'
+        shell: bash
+        run: |
+          cargo build --release --locked
+          cp "target/release/${{ matrix.file }}" "${{ matrix.asset }}"
+      - name: Smoke-test Linux release on Ubuntu 22.04
+        if: matrix.target
+        shell: bash
+        env:
+          ASSET: ${{ matrix.asset }}
+        run: |
+          docker image inspect ubuntu:22.04 >/dev/null 2>&1 || docker pull ubuntu:22.04
+          timeout 30s python3 - "$ASSET" <<'PY'
+          import json
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          asset = Path(sys.argv[1]).resolve()
+          command = [
+              "docker", "run", "--rm", "-i", "--network", "none",
+              "-v", f"{asset}:/tfl-mcp:ro",
+              # The base image omits the system CA bundle used by the TfL HTTPS client.
+              "-v", "/etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro",
+              "ubuntu:22.04",
+              "sh", "-ec", "cat /etc/os-release >&2; getconf GNU_LIBC_VERSION >&2; exec /tfl-mcp",
+          ]
+          with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as server:
+              def send(method, **fields):
+                  server.stdin.write(json.dumps({"jsonrpc": "2.0", "method": method, **fields}) + "\n")
+                  server.stdin.flush()
+
+              def result(request_id):
+                  line = server.stdout.readline()
+                  assert line, f"No response to request {request_id}; server exited or closed stdout"
+                  reply = json.loads(line)
+                  assert reply.get("id") == request_id and "result" in reply, reply
+                  return reply["result"]
+
+              send("initialize", id=1, params={
+                  "protocolVersion": "2025-03-26",
+                  "capabilities": {},
+                  "clientInfo": {"name": "release-smoke-test", "version": "1"},
+              })
+              initialized = result(1)
+              assert initialized["serverInfo"]["name"] == "tfl-mcp-server", initialized
+              print(f"initialize: {initialized['serverInfo']}, protocol {initialized['protocolVersion']}")
+              send("notifications/initialized")
+              send("tools/list", id=2)
+              names = {tool["name"] for tool in result(2)["tools"]}
+              assert "journey_plan" in names, names
+              print(f"tools/list: {len(names)} tools, including journey_plan")
+              server.stdin.close()
+              assert server.wait() == 0, server.returncode
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}
