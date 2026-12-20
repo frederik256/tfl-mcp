@@ -36,7 +36,7 @@ export const registerStopPointTools = (
   // --- Lookup ---
   server.tool(
     "stoppoint_search",
-    "Search for TfL stop points (stations, bus stops) by name or 5-digit bus stop SMS code. Use the stop ID for stoppoint_arrivals and the ICS code for journey_plan.",
+    "Search for TfL stop points (stations, bus stops) by name or 5-digit bus stop SMS code. Use the ICS code for journey_plan. For stoppoint_arrivals, use a specific station or stop ID, not an interchange hub ID.",
     {
       query: z
         .string()
@@ -88,10 +88,14 @@ export const registerStopPointTools = (
           const matches = data.matches ?? [];
           if (!matches.length) return `No stop points found matching "${query}".`;
           const header = `Stop points matching "${query}" (${matches.length} of ${data.total ?? "?"}):`;
-          const results = matches.map(
-            (stop) =>
-              `${stop.name ?? stop.id ?? "Unknown"} — stop ID: ${stop.id ?? "unavailable"} — ICS code: ${stop.icsId ?? "unavailable"} — modes: ${stop.modes?.join(", ") ?? "unknown"}`,
-          );
+          const results = matches.map((stop) => {
+            const isHub = stop.id?.startsWith("HUB");
+            const id = isHub ? `hub ID: ${stop.id}` : `stop ID: ${stop.id ?? "unavailable"}`;
+            const arrivalsHint = isHub
+              ? " — for arrivals, search for a specific station or stop"
+              : "";
+            return `${stop.name ?? stop.id ?? "Unknown"} — ${id} — ICS code: ${stop.icsId ?? "unavailable"} — modes: ${stop.modes?.join(", ") ?? "unknown"}${arrivalsHint}`;
+          });
           return `${header}\n\n${results.join("\n")}`;
         }),
       );
@@ -333,7 +337,7 @@ export const registerStopPointTools = (
       id: z
         .string()
         .describe(
-          "Stop point Naptan ID (e.g. '940GZZLUVIC' for Victoria tube). Use stoppoint_search to find IDs.",
+          "NaPTAN ID for a specific station or stop (e.g. '940GZZLUVIC' for Victoria tube), not a hub ID. Use stoppoint_search to find it.",
         ),
       includeDepartures: z
         .boolean()

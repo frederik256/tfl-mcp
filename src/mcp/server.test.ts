@@ -16,6 +16,13 @@ it("keeps stdio protocol output clean and handles TfL's live stop response shape
           const { pathname, searchParams } = new URL(input);
           if (pathname === "/StopPoint/Search" && searchParams.get("query") === "Waterloo") {
             return Response.json({
+              matches: [{ id: "HUBWAT", icsId: "1000254", name: "Waterloo", modes: ["tube"] }],
+              total: 1,
+            });
+          }
+          if (pathname === "/StopPoint/Search" &&
+              searchParams.get("query") === "Waterloo Underground Station") {
+            return Response.json({
               matches: [{
                 id: "940GZZLUWLO", icsId: "1000254", name: "Waterloo Underground Station",
                 modes: ["tube"],
@@ -47,7 +54,7 @@ it("keeps stdio protocol output clean and handles TfL's live stop response shape
     await client.connect(transport);
     const search = await client.callTool({
       name: "stoppoint_search",
-      arguments: { query: "Waterloo" },
+      arguments: { query: "Waterloo Underground Station" },
     });
     expect(search.isError).not.toBe(true);
     expect(search.content).toEqual([
@@ -55,6 +62,20 @@ it("keeps stdio protocol output clean and handles TfL's live stop response shape
         type: "text",
         text: expect.stringContaining(
           "Waterloo Underground Station — stop ID: 940GZZLUWLO — ICS code: 1000254",
+        ),
+      },
+    ]);
+
+    const hub = await client.callTool({
+      name: "stoppoint_search",
+      arguments: { query: "Waterloo" },
+    });
+    expect(hub.isError).not.toBe(true);
+    expect(hub.content).toEqual([
+      {
+        type: "text",
+        text: expect.stringContaining(
+          "Waterloo — hub ID: HUBWAT — ICS code: 1000254 — modes: tube — for arrivals, search for a specific station or stop",
         ),
       },
     ]);
