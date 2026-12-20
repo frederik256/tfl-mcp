@@ -96,3 +96,38 @@ async fn decode_json(response: Response) -> Result<Value, String> {
     serde_json::from_str(text.strip_prefix('\u{feff}').unwrap_or(&text))
         .map_err(|e| format!("TfL JSON parse failed: {e}"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::server::TflServer;
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
+
+    #[tokio::test]
+    async fn a_slow_upstream_response_becomes_a_tool_error() {
+        let upstream = MockServer::start().await;
+        Mock::given(path("/AirQuality"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({}))
+                    .set_delay(Duration::from_secs(5)),
+            )
+            .expect(1)
+            .mount(&upstream)
+            .await;
+        let tfl = TflServer::new(TflClient {
+            base: upstream.uri().parse().unwrap(),
+            key: None,
+            http: Client::builder()
+                .timeout(Duration::from_millis(500))
+                .build()
+                .unwrap(),
+        });
+        let result = tfl.execute("air_quality", serde_json::Map::new()).await;
+        assert_eq!(result.is_error, Some(true));
+        assert_eq!(
+            result.content[0].as_text().unwrap().text,
+            "Error: TflError: error sending request"
+        );
+    }
+}

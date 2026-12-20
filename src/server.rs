@@ -195,17 +195,24 @@ mod tests {
         &result.content[0].as_text().expect("text content").text
     }
 
-    #[tokio::test]
-    async fn tool_requests_and_success_text_match_the_typescript_server() {
+    const PARITY_FIXTURES: &str = include_str!("../tests/fixtures/ts-parity.jsonl");
+
+    fn parity_cases() -> impl Iterator<Item = (usize, Value)> {
+        PARITY_FIXTURES.lines().enumerate().map(|(index, row)| {
+            let line = index + 1;
+            let case = serde_json::from_str(row)
+                .unwrap_or_else(|error| panic!("parity fixture line {line}: {error}"));
+            (line, case)
+        })
+    }
+
+    async fn assert_tool_parity(name: &str) {
         let upstream = MockServer::start().await;
         let tfl = TflServer::new(
             TflClient::new(upstream.uri().parse().unwrap(), Some("fixture-key".into())).unwrap(),
         );
-        let mut covered = BTreeSet::new();
-        for row in include_str!("../tests/fixtures/ts-parity.jsonl").lines() {
-            let example: Value = serde_json::from_str(row).unwrap();
-            let name = example["name"].as_str().unwrap();
-            covered.insert(name.to_string());
+        for (line, example) in parity_cases().filter(|(_, example)| example["name"] == name) {
+            let case = format!("{name}, fixture line {line}, args {}", example["args"]);
             let expected_query: BTreeMap<String, String> =
                 serde_json::from_value(example["query"].clone()).unwrap();
             let upstream_path = example["path"].as_str().unwrap();
@@ -223,27 +230,167 @@ mod tests {
                         .set_body_json(&example["response"]),
                 )
                 .expect(1)
-                .named(format!("{name}: {upstream_path}"));
-            let _guard = mock.mount_as_scoped(&upstream).await;
+                .named(format!("{case}: {upstream_path}"));
+            mock.mount(&upstream).await;
             let result = tfl
                 .execute(name, example["args"].as_object().unwrap().clone())
                 .await;
-            assert_ne!(result.is_error, Some(true), "{name}: {}", text(&result));
+            assert_ne!(result.is_error, Some(true), "{case}: {}", text(&result));
             assert_eq!(
                 text(&result),
                 example["expected"].as_str().unwrap(),
-                "{name}: {}",
-                example["args"]
+                "{case}"
             );
+            upstream.verify().await;
+            upstream.reset().await;
         }
-        assert_eq!(
-            covered,
-            tfl.catalog
-                .iter()
-                .map(|tool| tool.name.to_string())
-                .collect()
+    }
+
+    mod parity {
+        use super::*;
+
+        macro_rules! tool_tests {
+            ($($name:ident),+ $(,)?) => {
+                $(
+                    #[tokio::test]
+                    async fn $name() {
+                        assert_tool_parity(stringify!($name)).await;
+                    }
+                )+
+
+                #[test]
+                fn fixtures_and_tests_cover_the_catalog() {
+                    let tfl = TflServer::new(
+                        TflClient::new("https://api.tfl.gov.uk/".parse().unwrap(), None).unwrap(),
+                    );
+                    let catalog: BTreeSet<_> =
+                        tfl.catalog.iter().map(|tool| tool.name.to_string()).collect();
+                    let fixtures: BTreeSet<_> = parity_cases()
+                        .map(|(_, case)| case["name"].as_str().unwrap().to_owned())
+                        .collect();
+                    let tests = BTreeSet::from([$(stringify!($name).to_owned()),+]);
+                    assert_eq!(catalog.len(), 42);
+                    assert_eq!(fixtures, catalog);
+                    assert_eq!(tests, catalog);
+                }
+            };
+        }
+
+        tool_tests!(
+            accident_stats,
+            air_quality,
+            bike_point_by_id,
+            bike_point_search,
+            cabwise_search,
+            journey_plan,
+            line_arrivals,
+            line_disruptions,
+            line_lookup,
+            line_route_sequence,
+            line_routes,
+            line_search,
+            line_status,
+            line_stop_points,
+            line_timetable,
+            mode_arrivals,
+            occupancy_bike_points,
+            occupancy_car_parks,
+            occupancy_charge_connectors,
+            place_by_geo,
+            place_by_id,
+            place_by_type,
+            place_search,
+            road_disruptions,
+            road_lookup,
+            search,
+            stoppoint_arrivals,
+            stoppoint_by_geo,
+            stoppoint_by_ids,
+            stoppoint_by_sms,
+            stoppoint_crowding,
+            stoppoint_direction,
+            stoppoint_disruptions,
+            stoppoint_lookup,
+            stoppoint_places,
+            stoppoint_reachable_from,
+            stoppoint_route,
+            stoppoint_search,
+            stoppoint_service_types,
+            vehicle_arrivals,
+            vehicle_emission_surcharge,
+            vehicle_ulez_compliance,
         );
-        assert_eq!(covered.len(), 42);
+    }
+
+    async fn assert_invalid_input(name: &str, args: Value, issue: &str) {
+        let upstream = MockServer::start().await;
+        let tfl = TflServer::new(TflClient::new(upstream.uri().parse().unwrap(), None).unwrap());
+        let result = tfl.execute(name, args.as_object().unwrap().clone()).await;
+        assert_eq!(result.is_error, Some(true), "{name}: {args}");
+        assert_eq!(
+            text(&result),
+            format!(
+                "MCP error -32602: Input validation error: Invalid arguments for tool {name}: {issue}"
+            )
+        );
+        assert!(upstream.received_requests().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn rejects_missing_required_argument_without_requesting_tfl() {
+        assert_invalid_input("journey_plan", json!({"from": "Waterloo"}), "to: Required").await;
+    }
+
+    #[tokio::test]
+    async fn rejects_empty_required_argument_without_requesting_tfl() {
+        assert_invalid_input(
+            "stoppoint_search",
+            json!({"query": ""}),
+            "query: invalid string length",
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn rejects_wrong_argument_type_without_requesting_tfl() {
+        assert_invalid_input(
+            "stoppoint_search",
+            json!({"query": 12345}),
+            "query: expected string",
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn rejects_invalid_direction_without_requesting_tfl() {
+        assert_invalid_input(
+            "line_route_sequence",
+            json!({"id": "victoria", "direction": "north"}),
+            r#"direction: expected one of ["inbound","outbound","all"]"#,
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn rejects_out_of_range_page_without_requesting_tfl() {
+        for page in [0, -1] {
+            assert_invalid_input(
+                "stoppoint_lookup",
+                json!({"modes": "tube", "page": page}),
+                "page: number outside allowed range",
+            )
+            .await;
+        }
+    }
+
+    #[tokio::test]
+    async fn rejects_non_integer_page_without_requesting_tfl() {
+        assert_invalid_input(
+            "stoppoint_lookup",
+            json!({"types": "NaptanMetroStation", "page": 1.5}),
+            "page: expected integer",
+        )
+        .await;
     }
 
     #[tokio::test]
@@ -278,17 +425,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn upstream_errors_are_tool_errors_and_do_not_expose_the_api_key() {
+    async fn upstream_client_error_is_a_tool_error_and_redacts_the_api_key() {
         let upstream = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/Line/victoria/Status"))
             .respond_with(ResponseTemplate::new(429).set_body_string("limit hit for fixture-key"))
-            .expect(1)
-            .mount(&upstream)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/AirQuality"))
-            .respond_with(ResponseTemplate::new(200).set_body_string("<html>"))
             .expect(1)
             .mount(&upstream)
             .await;
@@ -306,9 +447,65 @@ mod tests {
             text(&result),
             "Error: TflError: TfL API error 429: Too Many Requests. limit hit for [REDACTED]"
         );
+    }
+
+    #[tokio::test]
+    async fn upstream_server_error_is_a_tool_error() {
+        let upstream = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/Occupancy/CarPark"))
+            .respond_with(ResponseTemplate::new(503).set_body_string("temporarily unavailable"))
+            .expect(1)
+            .mount(&upstream)
+            .await;
+        let tfl = TflServer::new(TflClient::new(upstream.uri().parse().unwrap(), None).unwrap());
+        let result = tfl.execute("occupancy_car_parks", Map::new()).await;
+        assert_eq!(result.is_error, Some(true));
+        assert_eq!(
+            text(&result),
+            "Error: TflError: TfL API error 503: Service Unavailable. temporarily unavailable"
+        );
+    }
+
+    #[tokio::test]
+    async fn malformed_upstream_json_is_a_tool_error() {
+        let upstream = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/AirQuality"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("<html>"))
+            .expect(1)
+            .mount(&upstream)
+            .await;
+        let tfl = TflServer::new(
+            TflClient::new(upstream.uri().parse().unwrap(), Some("fixture-key".into())).unwrap(),
+        );
         let result = tfl.execute("air_quality", Map::new()).await;
         assert_eq!(result.is_error, Some(true));
         assert!(text(&result).contains("TfL JSON parse failed"));
         assert!(!text(&result).contains("fixture-key"));
+    }
+
+    #[tokio::test]
+    async fn journey_300_with_malformed_json_still_prompts_disambiguation() {
+        let upstream = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/Journey/JourneyResults/Waterloo/to/Victoria"))
+            .respond_with(ResponseTemplate::new(300).set_body_string("<html>"))
+            .expect(1)
+            .mount(&upstream)
+            .await;
+        let tfl = TflServer::new(TflClient::new(upstream.uri().parse().unwrap(), None).unwrap());
+        let result = tfl
+            .execute(
+                "journey_plan",
+                json!({"from": "Waterloo", "to": "Victoria"})
+                    .as_object()
+                    .unwrap()
+                    .clone(),
+            )
+            .await;
+        assert_ne!(result.is_error, Some(true));
+        assert!(text(&result).starts_with("The location you entered is ambiguous."));
+        assert!(!text(&result).contains("possible matches"));
     }
 }
