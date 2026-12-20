@@ -1,0 +1,20 @@
+[package]
+name = "tfl-mcp"
+version = "1.4.3"
+edition = "2024"
+rust-version = "1.88"
+description = "Model Context Protocol server for the Transport for London Unified API"
+license = "MIT"
+repository = "https://github.com/frederik256/tfl-mcp"
+
+[dependencies]
+jiff = "0.2"
+percent-encoding = "2"
+reqwest = { version = "0.13", features = ["json"] }
+rmcp = { version = "3.16", default-features = false, features = ["server", "transport-io"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[dev-dependencies]
+rmcp = { version = "3.16", default-features = false, features = ["transport-child-process"] }
+wiremock = "0.6"
