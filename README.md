@@ -1,136 +1,110 @@
-# tfl-mcp
+# TfL MCP server
 
-MCP server for the [Transport for London Unified API](https://api.tfl.gov.uk/) — lines, journeys, stop points, arrivals, bike points, occupancy, road disruptions and more over stdio.
+An MCP stdio server for the [Transport for London Unified API](https://api.tfl.gov.uk/). It exposes live arrivals and line status, journey planning, stop lookup and search, and other TfL data.
 
-## Installation
+## Install
 
-```bash
-bunx @daanrongen/tfl-mcp
+With [Rust and Cargo](https://rustup.rs/) (Rust 1.88 or later):
+
+```sh
+cargo install --locked --git https://github.com/frederik256/tfl-mcp
 ```
 
-To run a checkout instead of the published package, install [Bun](https://bun.sh/), clone this repository, and run `bun install --frozen-lockfile && bun run build`. In the client setup below, use the absolute path to `bun` as the command and the absolute path to the checkout's `dist/main.js` as the sole argument.
+Or build a checkout:
 
-## Tools (42 registered)
+```sh
+git clone https://github.com/frederik256/tfl-mcp
+cd tfl-mcp
+cargo build --release --locked
+```
 
-| Domain            | Tools                                                      | Coverage                                                               |
-| ----------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------- |
-| **AccidentStats** | `accident_stats`                                           | Road accidents by year                                                 |
-| **AirQuality**    | `air_quality`                                              | Live pollution forecasts (NO2, O3, PM10, PM2.5, SO2)                   |
-| **BikePoint**     | `bike_point_search`, `bike_point_by_id`                    | Santander Cycles docking stations                                      |
-| **Cabwise**       | `cabwise_search`                                           | Licensed taxis & minicabs near a location                              |
-| **Journey**       | `journey_plan`                                            | Full journey planner (all modes)                                       |
-| **Line**          | 9 tools, including `line_status`                           | Status, routes, disruptions, arrivals, timetables, stop sequences      |
-| **Mode**          | `mode_arrivals`                                           | Cross-mode arrival predictions                                         |
-| **Occupancy**     | 3 tools                                                    | Car parks, bike docks, EV charge connectors                            |
-| **Place**         | 4 tools                                                    | Search, lookup by ID, coordinates, or place type                        |
-| **Road**          | `road_lookup`, `road_disruptions`                          | TLRN status, disruptions, closures, roadworks                          |
-| **Search**        | `search`                                                  | Full-text TfL site/data search                                         |
-| **StopPoint**     | 13 tools, including `stoppoint_search` and `stoppoint_arrivals` | Search, arrivals, disruptions, crowding, routes, taxi ranks, car parks |
-| **Vehicle**       | 3 tools                                                    | ULEZ compliance, emissions surcharge, vehicle arrival tracking         |
+Use the executable in `target/release/` for a source build or in your Cargo bin directory for `cargo install`. On Windows, the filename is `tfl-mcp.exe`. The process waits for MCP messages on stdin; diagnostic output goes to stderr.
 
-TfL currently reports that the endpoints for `accident_stats`, `occupancy_charge_connectors`, and `place_search` are retired. The two vehicle compliance endpoints returned 404 and the car park occupancy endpoint returned 500 in live checks. These tools remain registered but cannot return data while their upstream endpoints are unavailable.
+## Connect a client
 
-## Configuration
+An API key is optional. Set `TFL_APP_KEY` to a key from the [TfL API portal](https://api-portal.tfl.gov.uk/) for higher rate limits. The previous `TFL_API_KEY` variable is still supported and takes precedence if both are set. Omit `env` when running anonymously.
 
-### API key (optional but recommended)
-
-Register for a free key at [https://api-portal.tfl.gov.uk/](https://api-portal.tfl.gov.uk/). Without one, requests are rate-limited to ~500/day.
-
-## Setup
-
-### Claude Desktop
-
-Edit `~/Library/Application Support/Claude/claude_desktop_config.json`:
+**Claude Desktop:** In Settings → Developer → Edit Config, add this entry to `claude_desktop_config.json`. Restart Claude Desktop after saving.
 
 ```json
 {
   "mcpServers": {
     "tfl": {
-      "type": "stdio",
-      "command": "bunx",
-      "args": ["@daanrongen/tfl-mcp"],
-      "env": {
-        "TFL_API_KEY": "your-key-here"
-      }
+      "command": "/absolute/path/to/tfl-mcp",
+      "args": [],
+      "env": { "TFL_APP_KEY": "your-key-here" }
     }
   }
 }
 ```
 
-### Claude Code CLI
+**VS Code:** Add this entry to the workspace or user `mcp.json`. Replace the example command with the full executable path in each config.
 
-```bash
-claude mcp add --transport stdio --env TFL_API_KEY=your-key-here tfl -- bunx @daanrongen/tfl-mcp
+```json
+{
+  "servers": {
+    "tfl": {
+      "type": "stdio",
+      "command": "/absolute/path/to/tfl-mcp",
+      "args": [],
+      "env": { "TFL_APP_KEY": "${input:tfl-app-key}" }
+    }
+  },
+  "inputs": [
+    {
+      "type": "promptString",
+      "id": "tfl-app-key",
+      "description": "TfL API key",
+      "password": true
+    }
+  ]
+}
 ```
+
+## Tools (42)
+
+| Domain | Tools |
+| --- | --- |
+| AccidentStats | `accident_stats` |
+| AirQuality | `air_quality` |
+| BikePoint | `bike_point_search`, `bike_point_by_id` |
+| Cabwise | `cabwise_search` |
+| Journey | `journey_plan` |
+| Line | `line_search`, `line_lookup`, `line_status`, `line_disruptions`, `line_routes`, `line_route_sequence`, `line_stop_points`, `line_arrivals`, `line_timetable` |
+| Mode | `mode_arrivals` |
+| Occupancy | `occupancy_car_parks`, `occupancy_bike_points`, `occupancy_charge_connectors` |
+| Place | `place_search`, `place_by_id`, `place_by_geo`, `place_by_type` |
+| Road | `road_lookup`, `road_disruptions` |
+| Search | `search` |
+| StopPoint | `stoppoint_search`, `stoppoint_by_ids`, `stoppoint_lookup`, `stoppoint_by_sms`, `stoppoint_by_geo`, `stoppoint_service_types`, `stoppoint_arrivals`, `stoppoint_disruptions`, `stoppoint_reachable_from`, `stoppoint_direction`, `stoppoint_route`, `stoppoint_crowding`, `stoppoint_places` |
+| Vehicle | `vehicle_emission_surcharge`, `vehicle_ulez_compliance`, `vehicle_arrivals` |
+
+Try `line_status` with `{"ids":"victoria"}`, or search for `Waterloo Underground Station` with `stoppoint_search`. Pass its **stop ID** (`940GZZLUWLO`) to `stoppoint_arrivals` and its **ICS code** (`1000254`) to `journey_plan`. A hub ID such as `HUBWAT` is not an arrivals ID; refine the search to the specific station or stop. For free-text journeys, if TfL asks you to disambiguate a location, retry with one of the returned `parameterValue` identifiers.
+
+### Upstream limitations
+
+Six tools remain registered for compatibility but could not return data in live checks:
+
+- `accident_stats`, `occupancy_charge_connectors`, and `place_search`: TfL reports these APIs are retired (HTTP 403).
+- `vehicle_emission_surcharge` and `vehicle_ulez_compliance`: TfL returned HTTP 404.
+- `occupancy_car_parks`: TfL returned HTTP 500.
 
 ## Development
 
-```bash
-bun install
-bun run dev        # run with --watch
-bun test           # run test suite
-bun run build      # bundle to dist/main.js
-bun run inspect    # open MCP Inspector in browser
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
 ```
 
-## Inspecting locally
+The tests run offline against a mocked TfL API and also start the executable as an MCP stdio subprocess. To call every tool against live TfL and print the full MCP outputs:
 
-`bun run inspect` launches the [MCP Inspector](https://github.com/modelcontextprotocol/inspector) against the local build:
-
-```bash
-bun run build && bun run inspect
+```sh
+cargo build --locked
+cargo run --locked --example live_smoke -- ./target/debug/tfl-mcp
 ```
 
-This opens the Inspector UI in your browser where you can call any tool interactively and inspect request/response shapes.
-
-## Journey planner — location IDs
-
-The most common failure mode is passing a free-text name to `journey_plan`, which causes TfL to return a 300 disambiguation response. The tool handles this gracefully and returns suggested `parameterValue` IDs to retry with.
-
-Use the `ICS code` from `stoppoint_search` for journey planning and the `stop ID` for `stoppoint_arrivals`. If a search returns an interchange hub, search for the specific station (for example, `Waterloo Underground Station`) to get its arrivals ID.
-
-**Preferred ID formats (most to least reliable):**
-
-| Format      | Example           | Notes                                              |
-| ----------- | ----------------- | -------------------------------------------------- |
-| ICS code    | `1000129`         | Most reliable — use output from `stoppoint_search` |
-| Naptan ID   | `940GZZLUVIC`     | Reliable for tube/rail stations                    |
-| Postcode    | `N1C4TB`          | Always resolves unambiguously                      |
-| Coordinates | `51.5308,-0.1238` | Always unambiguous                                 |
-| Free text   | `King's Cross`    | May trigger disambiguation                         |
-
-**Common station ICS codes:**
-
-| Station                  | ICS code  |
-| ------------------------ | --------- |
-| King's Cross St. Pancras | `1000129` |
-| Victoria                 | `1000248` |
-| Waterloo                 | `1000254` |
-| London Bridge            | `1000135` |
-| Paddington               | `1000184` |
-| Liverpool Street         | `1000134` |
-| Euston                   | `1000078` |
-| Canary Wharf             | `1001006` |
-| Brixton                  | `1000023` |
-| Stratford                | `1000222` |
-
-## Architecture
-
-```
-src/
-├── config.ts           # Effect Config — TFL_API_KEY
-├── main.ts             # Entry point — ManagedRuntime + StdioServerTransport
-├── domain/
-│   ├── TflClient.ts    # Context.Tag service interface
-│   └── errors.ts       # TflError, TflDisambiguationError
-├── infra/
-│   ├── TflClientLive.ts  # Layer.effect — HTTP client with disambiguation handling
-│   └── TflClientTest.ts  # In-memory test adapter
-└── mcp/
-    ├── server.ts       # McpServer wired to ManagedRuntime
-    ├── utils.ts        # formatSuccess, formatError, formatDisambiguation
-    └── tools/          # One module per TfL domain (13 files)
-```
+Expected upstream errors are printed as tool errors, separately from MCP call failures. Tag-triggered releases attach binaries to GitHub Releases; the Rust server is not published to npm.
 
 ## License
 

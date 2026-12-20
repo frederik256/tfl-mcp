@@ -1,6 +1,4 @@
-node_modules/
-dist/
-*.tgz
+/target/
 .env
 .env.local
 .DS_Store
