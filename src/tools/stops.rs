@@ -340,3 +340,43 @@ fn place(p: &Value, fallback: &str) -> String {
         field(p, &["placeType"], fallback)
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn hub_search_result_labels_the_hub_and_points_to_a_specific_arrivals_stop() {
+        let hub = json!({"name": "Waterloo", "id": "HUBWAT", "icsId": "1000254", "modes": ["tube", "bus"]});
+        assert_eq!(
+            matched_stop(&hub),
+            "Waterloo — hub ID: HUBWAT — ICS code: 1000254 — modes: tube, bus — for arrivals, search for a specific station or stop"
+        );
+    }
+
+    #[test]
+    fn station_search_result_keeps_the_stop_id_and_ics_code_distinct() {
+        let station = json!({"name": "Waterloo Underground Station", "id": "940GZZLUWLO", "icsId": "1000254", "modes": ["tube"]});
+        assert_eq!(
+            matched_stop(&station),
+            "Waterloo Underground Station — stop ID: 940GZZLUWLO — ICS code: 1000254 — modes: tube"
+        );
+    }
+
+    #[test]
+    fn stop_display_prefers_ics_then_naptan_then_generic_id() {
+        assert_eq!(
+            stop(&json!({"icsCode": "1000254", "naptanId": "940GZZLUWLO", "id": "HUBWAT"})),
+            "?? — ID: 1000254 — ? — modes: ?"
+        );
+        assert_eq!(
+            stop(&json!({"naptanId": "940GZZLUWLO", "id": "HUBWAT"})),
+            "?? — ID: 940GZZLUWLO — ? — modes: ?"
+        );
+        assert_eq!(
+            stop(&json!({"id": "HUBWAT"})),
+            "?? — ID: HUBWAT — ? — modes: ?"
+        );
+    }
+}

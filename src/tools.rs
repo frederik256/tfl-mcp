@@ -324,3 +324,56 @@ pub fn disambiguation(result: &Value) -> String {
     lines.push("Tip: For tube stations, ICS codes (e.g. \"1000129\" for King's Cross) are the most reliable identifiers.".into());
     lines.join("\n")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn formats_whole_and_fractional_numeric_query_params() {
+        let args = json!({"lat": 51.5033, "lon": -0.1148, "radius": 100.5, "maxResults": 2.0});
+        let request = route("cabwise_search", args.as_object().unwrap());
+        assert_eq!(
+            request
+                .query
+                .iter()
+                .map(|(key, value)| (key.as_str(), value.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("lat", "51.5033"),
+                ("lon", "-0.1148"),
+                ("radius", "100.5"),
+                ("maxResults", "2")
+            ]
+        );
+    }
+
+    #[test]
+    fn sorts_and_formats_arrivals_with_rounded_minutes_and_platform() {
+        let incoming = [
+            json!({"destinationName": "Brixton", "timeToStation": 180}),
+            json!({
+                "stationName": "Victoria",
+                "lineName": "Victoria",
+                "destinationName": "Walthamstow Central",
+                "platformName": "Northbound",
+                "timeToStation": 90
+            }),
+        ];
+        let sorted = arrivals(&incoming);
+        assert_eq!(
+            format_arrival(sorted[0]),
+            "  Victoria — Victoria → Walthamstow Central via Northbound — 2 min"
+        );
+        assert_eq!(format_arrival(sorted[1]), "  → Brixton — 3 min");
+    }
+
+    #[test]
+    fn preserves_the_full_stop_id_list_in_one_path_segment() {
+        let args = json!({"ids": "940GZZLUWLO,940GZZLUVIC"});
+        let request = route("stoppoint_by_ids", args.as_object().unwrap());
+        assert_eq!(request.path, ["StopPoint", "940GZZLUWLO,940GZZLUVIC"]);
+        assert!(request.query.is_empty());
+    }
+}
